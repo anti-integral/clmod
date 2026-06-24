@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Dev launcher: runs the CLI from the repo's src/ (the installed copy lives in
+~/.claude/chmod/bin and points at ~/.claude/chmod/lib instead)."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.realpath(os.path.join(HERE, "..", "src")))
+from claude_chmod.cli import main
+
+sys.exit(main())
