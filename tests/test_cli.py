@@ -119,6 +119,16 @@ def test_session_end_clears_temp_grants(env):
     assert acl.session is None and acl.session_grants == ()
 
 
+def test_broad_session_grants_parent(env):
+    cli.main(["session", "begin", "--root", "/Users/me/proj/app", "--broad"])
+    acl = acl_mod.load(config.acl_path())
+    assert acl.lookup("/Users/me/proj/app/x") == "rwx"           # cwd
+    assert acl.lookup("/Users/me/proj/sibling/y") == "rwx"       # whole workspace (parent)
+    cli.main(["session", "end"])
+    acl = acl_mod.load(config.acl_path())
+    assert acl.lookup("/Users/me/proj/sibling/y") == "r--"       # revoked on end
+
+
 def test_in_session_op_defers_to_posthook(env, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CHMOD_ACTIVE", "1")
     rc = cli.main(["+w", "/Users/me/proj"])

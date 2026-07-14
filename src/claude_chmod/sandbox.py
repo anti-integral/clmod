@@ -52,11 +52,22 @@ def build_filesystem(acl: Acl) -> dict:
         else:
             deny_write.append(glob)
 
+    # Infrastructure dirs (temp, caches, Claude Code's own state) are always
+    # writable+readable so routine work is never blocked. Added AFTER the ACL
+    # entries; these are specific paths that win over the broad home deny.
+    for d in policy.infra_write_dirs():
+        allow_read.append(anchor_glob(d))
+        allow_write.append(anchor_glob(d))
+
     # Secret directories are hard read+write denials.
     for sg in policy.SECRET_GLOBS:
         p = os.path.realpath(os.path.expanduser(sg))
         deny_read.append(anchor_glob(p))
         deny_write.append(anchor_glob(p))
+
+    # clmod's own state stays unwritable in-sandbox (anti self-grant), even
+    # though it sits under ~/.claude where we allow sibling operational dirs.
+    deny_write.append(anchor_glob(policy.clmod_state_dir()))
 
     fs: dict[str, list[str]] = {}
     if allow_read:

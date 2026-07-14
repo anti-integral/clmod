@@ -212,24 +212,33 @@ def cmd_session(args) -> int:
     if args.action == "begin":
         root = normalize(args.root)
         acl = acl.with_session(Session(root=root, mode=args.mode, default=args.default))
+        broad_root = None
+        if getattr(args, "broad", False):
+            # Broaden to the whole workspace: grant the parent dir rwx too, so
+            # sibling projects/files are writable without repeated grants.
+            broad_root = os.path.dirname(root) or root
+            acl = acl.with_session_grant(broad_root, "=", "rwx")
         _save_and_compile(acl)
-        _print_banner(acl, root)
+        _print_banner(acl, root, broad_root)
     elif args.action == "end":
         acl = acl.end_session()          # clears cwd overlay AND temp grants
         _save_and_compile(acl)
     return 0
 
 
-def _print_banner(acl: Acl, root: str) -> None:
+def _print_banner(acl: Acl, root: str, broad_root: str | None = None) -> None:
     bar = "=" * 70
     print(bar)
     print("  CLMOD SANDBOX ACTIVE  (no approval prompts; OS-sandboxed)")
     print(bar)
-    print(f"  [+rwx] {root}   <- this directory tree (read/write/execute)")
-    print(f"  [+rwx] /tmp, $TMPDIR")
+    if broad_root:
+        print(f"  [+rwx] {broad_root}   <- BROAD: whole workspace (read/write/execute)")
+    else:
+        print(f"  [+rwx] {root}   <- this directory tree (read/write/execute)")
+    print(f"  [+rwx] /tmp, caches, Claude Code state  (pre-allowed)")
     print(f"  [r--]  rest of filesystem (read-only)")
     print(f"  [---]  {', '.join(policy.SECRET_GLOBS[:3])} ... (no access)")
-    print("  Blocked actions print the exact `clmod +<bits> <dir>` to grant.")
+    print("  Blocked writes -> Claude runs `clmodt +w <dir>` for a one-key approval.")
     print(f"  `clmod status` for the full policy.")
     print(bar)
 
@@ -291,6 +300,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--root", default=os.getcwd())
     sp.add_argument("--mode", default=modes.ALL)
     sp.add_argument("--default", default=None)
+    sp.add_argument("--broad", action="store_true",
+                    help="also grant the parent (whole workspace) rwx for the session")
     return p
 
 

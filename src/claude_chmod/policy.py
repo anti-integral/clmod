@@ -116,3 +116,73 @@ def is_secret_path(path: str) -> bool:
             return True
     base = os.path.basename(norm)
     return any(fnmatch.fnmatch(base, pat) for pat in _SECRET_BASENAMES)
+
+
+# Directories that agents and Claude Code itself write to constantly. These are
+# always added to the sandbox's allowWrite/allowRead so routine work (temp files,
+# build/tool caches, Claude Code's own session state) is never blocked — a
+# more-specific allow that wins over the broad "home is read-only" deny. This is
+# what makes clmod livable without hand-granting every cache dir.
+#
+# IMPORTANT: ~/.claude/chmod is deliberately NOT here — clmod's own state stays
+# unwritable in-sandbox so the agent cannot self-grant by editing the ACL file.
+_INFRA_DIRS = (
+    # Temp / scratch (covers the Claude Code session scratchpad & cwd markers).
+    "/tmp",
+    "/private/tmp",
+    "/private/var/folders",
+    "$TMPDIR",
+    # Claude Code operational state (transcripts, todos, shell snapshots, ...).
+    "~/.claude/projects",
+    "~/.claude/todos",
+    "~/.claude/shell-snapshots",
+    "~/.claude/statsig",
+    "~/.claude/file-history",
+    "~/.claude/history",
+    "~/.claude/logs",
+    "~/.claude/ide",
+    "~/.claude/tmp",
+    "~/.claude/.checkpoints",
+    # Common dev / build / package caches.
+    "~/.cache",
+    "~/Library/Caches",
+    "~/.npm",
+    "~/.yarn",
+    "~/.pnpm-store",
+    "~/Library/pnpm",
+    "~/.bun",
+    "~/.deno",
+    "~/.cargo",
+    "~/.rustup",
+    "~/.gradle",
+    "~/.m2",
+    "~/go",
+    "~/.cocoapods",
+    "~/Library/Developer/Xcode/DerivedData",
+)
+
+
+def clmod_state_dir() -> str:
+    """clmod's own state dir — kept unwritable in-sandbox (anti self-grant)."""
+    from . import config
+
+    return os.path.realpath(config.home_dir())
+
+
+def infra_write_dirs() -> list[str]:
+    """Absolute, realpath'd infrastructure dirs that are always writable.
+
+    Excludes anything under clmod's own state dir, so pre-allowing caches can
+    never accidentally open up the ACL file.
+    """
+    state = clmod_state_dir()
+    out: list[str] = []
+    for d in _INFRA_DIRS:
+        expanded = os.path.expandvars(os.path.expanduser(d))
+        if not expanded or "$" in expanded:      # unset $TMPDIR etc.
+            continue
+        real = os.path.realpath(expanded)
+        if real == state or real.startswith(state + "/"):
+            continue
+        out.append(real)
+    return out

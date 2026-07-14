@@ -35,18 +35,22 @@ _ZSHRC_END = "# <<< claude-chmod <<<"
 # double-quoted shell argument. Single quotes are fine.
 CLMOD_CONTEXT = (
     "This Claude Code session runs under clmod, a per-directory permission sandbox. "
-    "You have read+write+execute in the directory clauded was launched from plus /tmp, "
-    "read-only access elsewhere, and no access to secrets (~/.ssh, ~/.aws, .env, *.pem). "
-    "Bash runs inside an OS sandbox. When a tool is blocked you will see a "
-    "'clmod: ... denied' message. To get access, RUN one of the suggested grant commands "
-    "yourself — do NOT just tell the user to run it, and do NOT edit the ACL file directly "
-    "(only the commands work): 'clmodt +BITS DIR' for a TEMPORARY grant (this session only, "
-    "auto-revoked on exit) or 'clmod +BITS DIR' for a PERMANENT one (until revoked). "
-    "Running it triggers a one-key Allow/Deny prompt for the user; on approval the grant "
-    "applies automatically and you can retry. Choose temporary vs permanent based on the "
-    "user's preference — ask briefly in chat if unsure. Built-in file edits take effect "
-    "immediately after a grant, but a newly granted directory may need clauded restarted "
-    "before a Bash subprocess can write there."
+    "You have read+write+execute in the directory clauded was launched from, read-only "
+    "access elsewhere, and no access to secrets (~/.ssh, ~/.aws, .env, *.pem). Temp dirs, "
+    "build/tool caches, and Claude Code's own state are pre-allowed, so routine work is not "
+    "blocked. Bash runs inside an OS sandbox. "
+    "When a built-in Edit/Write is blocked you will see a 'clmod: ... denied' message. When "
+    "a Bash command fails with 'Operation not permitted' / 'Read-only file system' / a "
+    "sandbox denial, that is the SAME thing: a directory you lack write access to. In BOTH "
+    "cases do this ONCE, proactively, instead of retrying or working around it: RUN a grant "
+    "command yourself (do not just tell the user, and do not edit the ACL file — only the "
+    "commands work): 'clmodt +w DIR' for a TEMPORARY grant (this session, auto-revoked on "
+    "exit) or 'clmod +w DIR' for a PERMANENT one. Running it pops a one-key Allow/Deny "
+    "prompt for the user; on approval the grant applies automatically and you retry. Pick "
+    "temporary vs permanent by the user's preference (ask briefly if unsure). If you keep "
+    "needing new sibling directories, suggest the user relaunch with 'clauded --broad' "
+    "(grants the whole workspace). A newly granted dir works immediately for built-in edits, "
+    "but a Bash subprocess writing there may need clauded restarted."
 )
 
 
@@ -58,7 +62,9 @@ clauded() {{
   # Recompile the session settings with this cwd granted rwx, everything else
   # read-only. Applied only to THIS session via --settings; plain `claude`
   # is never affected.
-  clmod session begin --root "$root" || return 1
+  local broad=""
+  if [ "${{1:-}}" = "--broad" ] || [ "${{1:-}}" = "-b" ]; then broad="--broad"; shift; fi
+  clmod session begin --root "$root" $broad || return 1
   CLAUDE_CHMOD_ACTIVE=1 claude --dangerously-skip-permissions \\
       --settings "{session_settings}" \\
       --append-system-prompt "{CLMOD_CONTEXT}" "$@"
@@ -78,10 +84,14 @@ def _clauded_script(claude_chmod: str, session_settings: str) -> str:
     """
     return f"""#!/usr/bin/env bash
 # clmod launcher. Grants the current directory rwx for this session only.
+# Pass --broad (or -b) as the first arg to also grant the whole workspace
+# (the parent dir) for autonomous multi-directory runs.
 set -u
 CHMOD={claude_chmod!r}
 root="$(pwd -P)"
-"$CHMOD" session begin --root "$root" || exit 1
+BROAD=""
+if [ "${{1:-}}" = "--broad" ] || [ "${{1:-}}" = "-b" ]; then BROAD="--broad"; shift; fi
+"$CHMOD" session begin --root "$root" $BROAD || exit 1
 trap '"$CHMOD" session end >/dev/null 2>&1' EXIT INT TERM
 CLAUDE_CHMOD_ACTIVE=1 claude --dangerously-skip-permissions \\
     --settings {session_settings!r} \\
